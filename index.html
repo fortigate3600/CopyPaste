@@ -3,29 +3,188 @@
 <head>
   <link rel="icon" href="data:,">
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CopyPaste</title>
   <style>
-    body { font-family: sans-serif; margin: 2rem; }
-    textarea { width: 100%; height: 200px; margin-bottom: 1rem; }
-    button { padding: 0.5rem 1rem; margin-right: 1rem; }
-    .output { margin-top: 1rem; white-space: pre-wrap; background: #f0f0f0; padding: 1rem; border-radius: 5px; }
+    :root {
+      --bg: #0b0b0c;
+      --panel: #141416;
+      --panel-2: #1b1b1e;
+      --border: #2a2a2e;
+      --text: #e8e8ea;
+      --muted: #8a8a90;
+      --red: #e1262d;
+      --red-dark: #a8161c;
+      --red-glow: rgba(225, 38, 45, 0.35);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(ellipse at top, rgba(225, 38, 45, 0.12), transparent 60%),
+        var(--bg);
+      display: flex;
+      justify-content: center;
+      padding: 3rem 1rem;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 760px;
+    }
+
+    h1 {
+      margin: 0 0 1.5rem;
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    h1 span { color: var(--red); }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    }
+
+    textarea {
+      width: 100%;
+      height: 220px;
+      resize: vertical;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.9rem;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 0.95rem;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    textarea::placeholder { color: var(--muted); }
+    textarea:focus {
+      border-color: var(--red);
+      box-shadow: 0 0 0 3px var(--red-glow);
+    }
+
+    .actions {
+      display: flex;
+      gap: 0.75rem;
+      margin-top: 1rem;
+      align-items: center;
+    }
+
+    button {
+      padding: 0.6rem 1.3rem;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid var(--red);
+      transition: background 0.15s, transform 0.05s, box-shadow 0.15s;
+    }
+    button:active { transform: translateY(1px); }
+    button:disabled { opacity: 0.6; cursor: wait; }
+
+    .btn-primary {
+      background: var(--red);
+      color: #fff;
+    }
+    .btn-primary:hover {
+      background: var(--red-dark);
+      box-shadow: 0 0 12px var(--red-glow);
+    }
+
+    .btn-outline {
+      background: transparent;
+      color: var(--red);
+    }
+    .btn-outline:hover {
+      background: rgba(225, 38, 45, 0.1);
+    }
+
+    .status {
+      margin-left: auto;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .output-wrap {
+      margin-top: 1.5rem;
+      display: none;
+    }
+    .output-wrap.visible { display: block; }
+
+    .output-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.5rem;
+    }
+    .output-header h2 {
+      margin: 0;
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    .output {
+      white-space: pre-wrap;
+      word-break: break-word;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--red);
+      border-radius: 8px;
+      padding: 1rem;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 0.95rem;
+      max-height: 400px;
+      overflow: auto;
+    }
+
+    #copyBtn { padding: 0.4rem 0.9rem; font-size: 0.85rem; }
+    #copyBtn.copied {
+      background: var(--red);
+      color: #fff;
+    }
   </style>
 </head>
 <body>
-  <h1>CopyPaste</h1>
-  <textarea id="textInput" placeholder="Incolla il testo qui..."></textarea><br>
-  <button onclick="saveText()">Push</button>
-  <button onclick="loadText()">Pull</button>
+  <div class="container">
+    <h1>Copy<span>Paste</span></h1>
 
-  <div class="output" id="output"></div>
+    <div class="card">
+      <textarea id="textInput" placeholder="Incolla il testo qui..."></textarea>
+      <div class="actions">
+        <button class="btn-primary" id="pushBtn" onclick="saveText()">Push</button>
+        <button class="btn-outline" id="pullBtn" onclick="loadText()">Pull</button>
+        <span class="status" id="status"></span>
+      </div>
+    </div>
+
+    <div class="output-wrap" id="outputWrap">
+      <div class="output-header">
+        <h2>Contenuto</h2>
+        <button class="btn-outline" id="copyBtn" onclick="copyOutput()">Copy to clipboard</button>
+      </div>
+      <div class="output" id="output"></div>
+    </div>
+  </div>
 
   <!-- Firebase SDK -->
   <script type="module">
-    // Import Firebase
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.1/firebase-app.js";
     import { getFirestore, doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/10.13.1/firebase-firestore.js";
 
-    // ⚠️ Sostituisci questi valori con quelli del tuo progetto Firebase!
     const firebaseConfig = {
         apiKey: "AIzaSyA0GL2cCxZrLX0Sl9sz8F4S09bF9GYoSj8",
         authDomain: "copypaste-be3e9.firebaseapp.com",
@@ -36,29 +195,89 @@
         measurementId: "G-JYL8S2YND5"
     };
 
-    // Inizializza Firebase
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
 
+    const $ = (id) => document.getElementById(id);
+    let hasContent = false;
+
+    function setStatus(msg) {
+      $("status").textContent = msg;
+      if (msg) setTimeout(() => { if ($("status").textContent === msg) $("status").textContent = ""; }, 2500);
+    }
+
     // Salva testo
     async function saveText() {
-      const text = document.getElementById("textInput").value;
-      await setDoc(doc(db, "pastes", "ultimo"), { content: text, timestamp: Date.now() });
+      const btn = $("pushBtn");
+      btn.disabled = true;
+      try {
+        const text = $("textInput").value;
+        await setDoc(doc(db, "pastes", "ultimo"), { content: text, timestamp: Date.now() });
+        setStatus("Salvato ✓");
+      } catch (e) {
+        console.error(e);
+        setStatus("Errore nel salvataggio");
+      } finally {
+        btn.disabled = false;
+      }
     }
 
     // Carica testo
     async function loadText() {
-      const docRef = doc(db, "pastes", "ultimo");
-      const docSnap = await getDoc(docRef);
-
-      if (docSnap.exists()) {
-        document.getElementById("output").innerText = docSnap.data().content;
-      } else {
-        document.getElementById("output").innerText = "Nessun testo trovato.";
+      const btn = $("pullBtn");
+      btn.disabled = true;
+      try {
+        const docSnap = await getDoc(doc(db, "pastes", "ultimo"));
+        if (docSnap.exists()) {
+          $("output").innerText = docSnap.data().content;
+          hasContent = true;
+        } else {
+          $("output").innerText = "Nessun testo trovato.";
+          hasContent = false;
+        }
+      } catch (e) {
+        console.error(e);
+        $("output").innerText = "Errore nel caricamento.";
+        hasContent = false;
+      } finally {
+        $("copyBtn").style.display = hasContent ? "" : "none";
+        $("outputWrap").classList.add("visible");
+        btn.disabled = false;
       }
     }
+
+    // Copia negli appunti (con fallback per contesti non sicuri)
+    async function copyOutput() {
+      const text = $("output").innerText;
+      const btn = $("copyBtn");
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          ta.remove();
+        }
+        btn.textContent = "Copiato ✓";
+        btn.classList.add("copied");
+      } catch (e) {
+        console.error(e);
+        btn.textContent = "Errore";
+      }
+      setTimeout(() => {
+        btn.textContent = "Copy to clipboard";
+        btn.classList.remove("copied");
+      }, 1800);
+    }
+
     window.saveText = saveText;
     window.loadText = loadText;
+    window.copyOutput = copyOutput;
   </script>
 </body>
 </html>
