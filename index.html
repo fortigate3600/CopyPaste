@@ -56,7 +56,7 @@
 
     textarea {
       width: 100%;
-      height: 220px;
+      height: 180px;
       resize: vertical;
       background: var(--panel-2);
       color: var(--text);
@@ -72,6 +72,32 @@
     textarea:focus {
       border-color: var(--red);
       box-shadow: 0 0 0 3px var(--red-glow);
+    }
+
+    .file-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      align-items: center;
+      margin-top: 0.85rem;
+      padding: 0.7rem 0.85rem;
+      background: var(--panel-2);
+      border: 1px dashed var(--border);
+      border-radius: 8px;
+      font-size: 0.88rem;
+    }
+
+    .file-info {
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 420px;
+    }
+
+    .btn-sm {
+      padding: 0.35rem 0.75rem;
+      font-size: 0.82rem;
     }
 
     .actions {
@@ -97,7 +123,7 @@
       background: var(--red);
       color: #fff;
     }
-    .btn-primary:hover {
+    .btn-primary:hover:not(:disabled) {
       background: var(--red-dark);
       box-shadow: 0 0 12px var(--red-glow);
     }
@@ -106,7 +132,7 @@
       background: transparent;
       color: var(--red);
     }
-    .btn-outline:hover {
+    .btn-outline:hover:not(:disabled) {
       background: rgba(225, 38, 45, 0.1);
     }
 
@@ -126,7 +152,9 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 0.5rem;
       margin-bottom: 0.5rem;
+      flex-wrap: wrap;
     }
     .output-header h2 {
       margin: 0;
@@ -135,6 +163,12 @@
       text-transform: uppercase;
       letter-spacing: 0.08em;
       color: var(--muted);
+    }
+
+    .output-actions {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
     }
 
     .output {
@@ -151,7 +185,7 @@
       overflow: auto;
     }
 
-    #copyBtn { padding: 0.4rem 0.9rem; font-size: 0.85rem; }
+    #copyBtn, #downloadBtn { padding: 0.4rem 0.9rem; font-size: 0.85rem; }
     #copyBtn.copied {
       background: var(--red);
       color: #fff;
@@ -164,9 +198,17 @@
 
     <div class="card">
       <textarea id="textInput" placeholder="Incolla il testo qui..."></textarea>
+
+      <div class="file-row">
+        <input type="file" id="fileInput" hidden onchange="onFileSelected(event)">
+        <button type="button" class="btn-outline btn-sm" onclick="$('fileInput').click()">Allega file</button>
+        <span class="file-info" id="fileInfo">Nessun file selezionato (max ~700 KB)</span>
+        <button type="button" class="btn-outline btn-sm" id="clearFileBtn" style="display:none; margin-left:auto;" onclick="clearSelectedFile()">Rimuovi</button>
+      </div>
+
       <div class="actions">
-        <button class="btn-primary" id="pushBtn" onclick="saveText()">Push</button>
-        <button class="btn-outline" id="pullBtn" onclick="loadText()">Pull</button>
+        <button class="btn-primary" id="pushBtn" onclick="savePaste()">Push</button>
+        <button class="btn-outline" id="pullBtn" onclick="loadPaste()">Pull</button>
         <span class="status" id="status"></span>
       </div>
     </div>
@@ -174,7 +216,10 @@
     <div class="output-wrap" id="outputWrap">
       <div class="output-header">
         <h2>Contenuto</h2>
-        <button class="btn-outline" id="copyBtn" onclick="copyOutput()">Copy to clipboard</button>
+        <div class="output-actions">
+          <button class="btn-primary" id="downloadBtn" style="display:none;" onclick="downloadLoadedFile()">Scarica file</button>
+          <button class="btn-outline" id="copyBtn" onclick="copyOutput()">Copy to clipboard</button>
+        </div>
       </div>
       <div class="output" id="output"></div>
     </div>
@@ -186,33 +231,116 @@
     import { getFirestore, doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/10.13.1/firebase-firestore.js";
 
     const firebaseConfig = {
-        apiKey: "AIzaSyA0GL2cCxZrLX0Sl9sz8F4S09bF9GYoSj8",
-        authDomain: "copypaste-be3e9.firebaseapp.com",
-        projectId: "copypaste-be3e9",
-        storageBucket: "copypaste-be3e9.firebasestorage.app",
-        messagingSenderId: "861779581055",
-        appId: "1:861779581055:web:d103cea9f2360d9249074a",
-        measurementId: "G-JYL8S2YND5"
+      apiKey: "AIzaSyA0GL2cCxZrLX0Sl9sz8F4S09bF9GYoSj8",
+      authDomain: "copypaste-be3e9.firebaseapp.com",
+      projectId: "copypaste-be3e9",
+      storageBucket: "copypaste-be3e9.firebasestorage.app",
+      messagingSenderId: "861779581055",
+      appId: "1:861779581055:web:d103cea9f2360d9249074a",
+      measurementId: "G-JYL8S2YND5"
     };
 
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
 
+    // ~700 KB di file originale => ~935 KB in Base64, sicuro sotto il limite di 1 MiB di Firestore
+    const MAX_FILE_BYTES = 700 * 1024;
+
     const $ = (id) => document.getElementById(id);
-    let hasContent = false;
+    window.$ = $;
+
+    let selectedFile = null;
+    let loadedFileData = null;
+    let hasTextContent = false;
 
     function setStatus(msg) {
       $("status").textContent = msg;
-      if (msg) setTimeout(() => { if ($("status").textContent === msg) $("status").textContent = ""; }, 2500);
+      if (msg) {
+        setTimeout(() => {
+          if ($("status").textContent === msg) $("status").textContent = "";
+        }, 2500);
+      }
     }
 
-    // Salva testo
-    async function saveText() {
+    function formatBytes(bytes) {
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function onFileSelected(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+
+      if (file.size > MAX_FILE_BYTES) {
+        event.target.value = "";
+        selectedFile = null;
+        $("clearFileBtn").style.display = "none";
+        $("fileInfo").textContent = `File troppo grande (${formatBytes(file.size)}). Limite ~700 KB.`;
+        setStatus("File oltre il limite");
+        return;
+      }
+
+      selectedFile = file;
+      $("fileInfo").textContent = `${file.name} (${formatBytes(file.size)})`;
+      $("clearFileBtn").style.display = "";
+    }
+
+    function clearSelectedFile() {
+      selectedFile = null;
+      $("fileInput").value = "";
+      $("fileInfo").textContent = "Nessun file selezionato (max ~700 KB)";
+      $("clearFileBtn").style.display = "none";
+    }
+
+    function fileToBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = String(reader.result || "");
+          // Rimuove il prefisso "data:<mime>;base64," tenendo solo la stringa Base64 pura
+          const commaIndex = result.indexOf(",");
+          resolve(commaIndex >= 0 ? result.slice(commaIndex + 1) : result);
+        };
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function base64ToBlob(base64, mimeType) {
+      const byteCharacters = atob(base64);
+      const byteNumbers = new Array(byteCharacters.length);
+      for (let i = 0; i < byteCharacters.length; i++) {
+        byteNumbers[i] = byteCharacters.charCodeAt(i);
+      }
+      const byteArray = new Uint8Array(byteNumbers);
+      return new Blob([byteArray], { type: mimeType || "application/octet-stream" });
+    }
+
+    // Salva testo e/o file (codificato come testo Base64) su Firestore
+    async function savePaste() {
       const btn = $("pushBtn");
       btn.disabled = true;
       try {
         const text = $("textInput").value;
-        await setDoc(doc(db, "pastes", "ultimo"), { content: text, timestamp: Date.now() });
+        let filePayload = null;
+
+        if (selectedFile) {
+          const base64 = await fileToBase64(selectedFile);
+          filePayload = {
+            name: selectedFile.name,
+            type: selectedFile.type || "application/octet-stream",
+            size: selectedFile.size,
+            base64 // salvato come semplice stringa di testo
+          };
+        }
+
+        await setDoc(doc(db, "pastes", "ultimo"), {
+          content: text,
+          file: filePayload,
+          timestamp: Date.now()
+        });
+
         setStatus("Salvato ✓");
       } catch (e) {
         console.error(e);
@@ -222,27 +350,67 @@
       }
     }
 
-    // Carica testo
-    async function loadText() {
+    // Carica testo e/o file dal documento Firestore
+    async function loadPaste() {
       const btn = $("pullBtn");
       btn.disabled = true;
+      loadedFileData = null;
+      hasTextContent = false;
+
       try {
         const docSnap = await getDoc(doc(db, "pastes", "ultimo"));
-        if (docSnap.exists()) {
-          $("output").innerText = docSnap.data().content;
-          hasContent = true;
-        } else {
-          $("output").innerText = "Nessun testo trovato.";
-          hasContent = false;
+        if (!docSnap.exists()) {
+          $("output").innerText = "Nessun contenuto trovato.";
+          return;
         }
+
+        const data = docSnap.data();
+        const text = data.content || "";
+        const file = data.file || null;
+
+        if (file && file.base64) {
+          loadedFileData = file;
+        }
+
+        const lines = [];
+        if (text) {
+          lines.push(text);
+          hasTextContent = true;
+        }
+        if (file && file.base64) {
+          lines.push(
+            `[File allegato: ${file.name} — ${file.type || "sconosciuto"}, ${formatBytes(file.size || 0)}]`
+          );
+        }
+
+        $("output").innerText = lines.length > 0 ? lines.join("\n\n") : "Documento vuoto.";
       } catch (e) {
         console.error(e);
         $("output").innerText = "Errore nel caricamento.";
-        hasContent = false;
       } finally {
-        $("copyBtn").style.display = hasContent ? "" : "none";
+        $("copyBtn").style.display = hasTextContent ? "" : "none";
+        $("downloadBtn").style.display = loadedFileData ? "" : "none";
         $("outputWrap").classList.add("visible");
         btn.disabled = false;
+      }
+    }
+
+    // Ricostruisce e scarica il file dalla stringa Base64 salvata su DB
+    function downloadLoadedFile() {
+      if (!loadedFileData || !loadedFileData.base64) return;
+      try {
+        const blob = base64ToBlob(loadedFileData.base64, loadedFileData.type);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = loadedFileData.name || "download";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (e) {
+        console.error(e);
+        setStatus("Errore nel download");
       }
     }
 
@@ -275,8 +443,11 @@
       }, 1800);
     }
 
-    window.saveText = saveText;
-    window.loadText = loadText;
+    window.onFileSelected = onFileSelected;
+    window.clearSelectedFile = clearSelectedFile;
+    window.savePaste = savePaste;
+    window.loadPaste = loadPaste;
+    window.downloadLoadedFile = downloadLoadedFile;
     window.copyOutput = copyOutput;
   </script>
 </body>
